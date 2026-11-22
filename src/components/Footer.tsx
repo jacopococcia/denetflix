@@ -1,5 +1,5 @@
 import {ExternalLink} from 'lucide-react';
-import {AMAZON_AFFILIATE_DISCLOSURE} from '../services/amazonService';
+import {AMAZON_AFFILIATE_DISCLOSURE} from '../constants/affiliate';
 import {DenetflixLogoMark} from './DenetflixLogoMark';
 import type {LegalModalTopic} from './LegalModal';
 import {SoundToggle} from './SoundToggle';

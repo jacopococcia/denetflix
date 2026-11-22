@@ -1,20 +1,30 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
-import {ErrorBanner} from './components/ErrorBanner';
+import {lazy, Suspense, useCallback, useEffect, useRef, useState} from 'react';
 import {Footer} from './components/Footer';
 import {Header} from './components/Header';
-import {LegalModal, type LegalModalTopic} from './components/LegalModal';
-import {LoadingMessages} from './components/LoadingMessages';
+import type {LegalModalTopic} from './components/LegalModal';
 import {RetroBackdrop} from './components/RetroBackdrop';
 import {DEFAULT_QUIZ_ANSWERS, QUIZ_QUESTIONS} from './data/quizQuestions';
 import {HomePage} from './pages/HomePage';
-import {QuizPage} from './pages/QuizPage';
-import {ResultsPage} from './pages/ResultsPage';
-import {generateRecommendations} from './services/recommendationService';
 import type {RecommendationBundle} from './types/movie';
 import type {QuizAnswersMap} from './types/quiz';
 import {getDefaultCountryCode} from './utils/formatters';
 import {syncPageSeo} from './utils/seo';
 import {playReelSpin, playResultsReady} from './utils/soundEffects';
+
+// Code-split non-initial views & modals so the HomePage initial JS bundle stays minimal for fast mobile FCP/TBT
+const loadQuizPage = () => import('./pages/QuizPage').then((m) => ({default: m.QuizPage}));
+const loadResultsPage = () => import('./pages/ResultsPage').then((m) => ({default: m.ResultsPage}));
+const loadLoadingMessages = () =>
+  import('./components/LoadingMessages').then((m) => ({default: m.LoadingMessages}));
+const loadLegalModal = () => import('./components/LegalModal').then((m) => ({default: m.LegalModal}));
+const loadErrorBanner = () =>
+  import('./components/ErrorBanner').then((m) => ({default: m.ErrorBanner}));
+
+const QuizPage = lazy(loadQuizPage);
+const ResultsPage = lazy(loadResultsPage);
+const LoadingMessages = lazy(loadLoadingMessages);
+const LegalModal = lazy(loadLegalModal);
+const ErrorBanner = lazy(loadErrorBanner);
 
 type ActiveView = 'home' | 'quiz' | 'loading' | 'results';
 
@@ -28,6 +38,13 @@ export default function App() {
   const [legalTopic, setLegalTopic] = useState<LegalModalTopic | null>(null);
 
   const activeRequestRef = useRef<AbortController | null>(null);
+  const quizPrefetchedRef = useRef(false);
+
+  const prefetchQuizChunk = useCallback(() => {
+    if (quizPrefetchedRef.current) return;
+    quizPrefetchedRef.current = true;
+    void loadQuizPage();
+  }, []);
 
   const cancelInFlightRequest = useCallback(() => {
     if (activeRequestRef.current) {
@@ -57,7 +74,6 @@ export default function App() {
       activeRequestRef.current = controller;
 
       setErrorMessage(null);
-      playReelSpin();
       setActiveView('loading');
       const htmlEl = document.documentElement;
       const prevBehavior = htmlEl.style.scrollBehavior;
@@ -66,6 +82,13 @@ export default function App() {
       htmlEl.scrollTop = 0;
       document.body.scrollTop = 0;
       htmlEl.style.scrollBehavior = prevBehavior;
+
+      // Dynamically load recommendation engine chunk on demand so HomePage stays ultra-lean
+      playReelSpin();
+      void loadResultsPage();
+      const recModule = await import('./services/recommendationService');
+
+      if (controller.signal.aborted) return;
 
       const startedAt = Date.now();
       // Hard upper bound guard so UI never hangs in loading loop even if network stalls
@@ -76,7 +99,7 @@ export default function App() {
       }, 15000);
 
       try {
-        const result = await generateRecommendations(
+        const result = await recModule.generateRecommendations(
           quizAnswers,
           targetCountry,
           controller.signal,
@@ -132,50 +155,56 @@ export default function App() {
     [cancelInFlightRequest],
   );
 
-  const handleStartQuiz = () => {
+  const handleStartQuiz = useCallback(() => {
     cancelInFlightRequest();
     setAnswers(DEFAULT_QUIZ_ANSWERS);
     setCurrentStepIndex(0);
     setErrorMessage(null);
     setActiveView('quiz');
     window.scrollTo({top: 0, behavior: 'smooth'});
-  };
+  }, [cancelInFlightRequest]);
 
-  const handleGoHome = () => {
+  const handleGoHome = useCallback(() => {
     cancelInFlightRequest();
     setErrorMessage(null);
     setActiveView('home');
     window.scrollTo({top: 0, behavior: 'smooth'});
-  };
+  }, [cancelInFlightRequest]);
 
-  const handleNavigateSection = (sectionId: string) => {
-    if (activeView !== 'home') {
-      cancelInFlightRequest();
-      setActiveView('home');
-      window.setTimeout(() => {
-        document.getElementById(sectionId)?.scrollIntoView({behavior: 'smooth'});
-      }, 60);
-      return;
-    }
-    document.getElementById(sectionId)?.scrollIntoView({behavior: 'smooth'});
-  };
+  const handleNavigateSection = useCallback(
+    (sectionId: string) => {
+      if (activeView !== 'home') {
+        cancelInFlightRequest();
+        setActiveView('home');
+        window.setTimeout(() => {
+          document.getElementById(sectionId)?.scrollIntoView({behavior: 'smooth'});
+        }, 60);
+        return;
+      }
+      document.getElementById(sectionId)?.scrollIntoView({behavior: 'smooth'});
+    },
+    [activeView, cancelInFlightRequest],
+  );
 
-  const handleModifyAnswers = () => {
+  const handleModifyAnswers = useCallback(() => {
     cancelInFlightRequest();
     setCurrentStepIndex(0);
     setActiveView('quiz');
     window.scrollTo({top: 0, behavior: 'smooth'});
-  };
+  }, [cancelInFlightRequest]);
 
-  const handleCountryChangeFromResults = (newCountry: string) => {
-    setCountryCode(newCountry);
-    void runRecommendationSearch(answers, newCountry);
-  };
+  const handleCountryChangeFromResults = useCallback(
+    (newCountry: string) => {
+      setCountryCode(newCountry);
+      void runRecommendationSearch(answers, newCountry);
+    },
+    [answers, runRecommendationSearch],
+  );
 
-  const handleShuffleLineup = () => {
+  const handleShuffleLineup = useCallback(() => {
     const nextSeed = Math.floor(Math.random() * 100000) + 1;
     void runRecommendationSearch(answers, countryCode, nextSeed);
-  };
+  }, [answers, countryCode, runRecommendationSearch]);
 
   return (
     <div className="film-grain relative flex min-h-dvh flex-col bg-[#0B0D14] text-[#F6F4EE]">
@@ -190,9 +219,11 @@ export default function App() {
 
       <main className="relative z-10 flex-1">
         {errorMessage ? (
-          <div className="mx-auto max-w-3xl px-4 pt-6 sm:px-6">
-            <ErrorBanner title="Could not load lineup" message={errorMessage} />
-          </div>
+          <Suspense fallback={null}>
+            <div className="mx-auto max-w-3xl px-4 pt-6 sm:px-6">
+              <ErrorBanner title="Could not load lineup" message={errorMessage} />
+            </div>
+          </Suspense>
         ) : null}
 
         {activeView === 'home' ? (
@@ -200,45 +231,75 @@ export default function App() {
             countryCode={countryCode}
             onChangeCountry={setCountryCode}
             onStartQuiz={handleStartQuiz}
+            onPrefetchQuiz={prefetchQuizChunk}
           />
         ) : null}
 
         {activeView === 'quiz' ? (
-          <QuizPage
-            currentStepIndex={currentStepIndex}
-            answers={answers}
-            onUpdateAnswers={setAnswers}
-            onStepChange={setCurrentStepIndex}
-            onRestart={handleStartQuiz}
-            onSubmit={() => void runRecommendationSearch(answers, countryCode)}
-          />
+          <Suspense
+            fallback={
+              <div className="mx-auto flex min-h-[55vh] max-w-3xl items-center justify-center px-4 py-16 text-sm text-[#A8B1C7]">
+                Loading retro quiz...
+              </div>
+            }
+          >
+            <QuizPage
+              currentStepIndex={currentStepIndex}
+              answers={answers}
+              onUpdateAnswers={setAnswers}
+              onStepChange={setCurrentStepIndex}
+              onRestart={handleStartQuiz}
+              onSubmit={() => void runRecommendationSearch(answers, countryCode)}
+            />
+          </Suspense>
         ) : null}
 
         {activeView === 'loading' ? (
-          <LoadingMessages
-            onCancel={() => {
-              cancelInFlightRequest();
-              setActiveView('quiz');
-            }}
-          />
+          <Suspense
+            fallback={
+              <div className="mx-auto flex min-h-[60vh] max-w-xl items-center justify-center px-4 py-16 text-center text-base font-semibold text-[#F6F4EE]">
+                Digging up your rare retro lineup...
+              </div>
+            }
+          >
+            <LoadingMessages
+              onCancel={() => {
+                cancelInFlightRequest();
+                setActiveView('quiz');
+              }}
+            />
+          </Suspense>
         ) : null}
 
         {activeView === 'results' && bundle ? (
-          <ResultsPage
-            bundle={bundle}
-            countryCode={countryCode}
-            onChangeCountry={handleCountryChangeFromResults}
-            onShuffleLineup={handleShuffleLineup}
-            onModifyAnswers={handleModifyAnswers}
-            onStartOver={handleStartQuiz}
-          />
+          <Suspense
+            fallback={
+              <div className="mx-auto flex min-h-[60vh] max-w-5xl items-center justify-center px-4 py-16 text-sm text-[#A8B1C7]">
+                Preparing your lineup...
+              </div>
+            }
+          >
+            <ResultsPage
+              bundle={bundle}
+              countryCode={countryCode}
+              onChangeCountry={handleCountryChangeFromResults}
+              onShuffleLineup={handleShuffleLineup}
+              onModifyAnswers={handleModifyAnswers}
+              onStartOver={handleStartQuiz}
+            />
+          </Suspense>
         ) : null}
       </main>
 
-      <div className="relative z-10">
+      <div className="cv-auto relative z-10">
         <Footer onOpenLegalModal={setLegalTopic} />
       </div>
-      <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
+
+      {legalTopic ? (
+        <Suspense fallback={null}>
+          <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

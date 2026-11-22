@@ -2130,8 +2130,22 @@ async function startServer() {
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, {dotfiles: 'ignore'}));
+    app.use(
+      express.static(distDir, {
+        dotfiles: 'ignore',
+        setHeaders: (res, filePath) => {
+          if (/\.[a-f0-9]{8,}\.(js|css)$/i.test(filePath) || /\/assets\/.*-[A-Za-z0-9_-]{8}\.(js|css)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (/\.(webp|jpg|jpeg|png|svg|ico|mp3|woff2)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+          } else if (/\.html$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+          }
+        },
+      }),
+    );
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {

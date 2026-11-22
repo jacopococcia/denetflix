@@ -71,13 +71,18 @@ export function GhoulieToastyPopup({triggerKey}: GhoulieToastyPopupProps) {
         </div>
 
         {/* Comic-book Ghoulie peeking out from the right edge */}
-        <img
-          src="./assets/ghoulie-toasty-comic.png"
-          alt="Comic-book retro cult monster peeking from the right side of the screen shouting Toasty"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className="h-32 w-auto max-w-none drop-shadow-[-5px_6px_0_rgba(0,0,0,0.92)] sm:h-48"
-        />
+        <picture>
+          <source srcSet="./assets/ghoulie-toasty-comic.webp" type="image/webp" />
+          <img
+            src="./assets/ghoulie-toasty-comic.png"
+            alt="Comic-book retro cult monster peeking from the right side of the screen shouting Toasty"
+            width={334}
+            height={384}
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className="h-32 w-auto max-w-none drop-shadow-[-5px_6px_0_rgba(0,0,0,0.92)] sm:h-48"
+          />
+        </picture>
       </div>
     </div>,
     document.body,

@@ -1,6 +1,7 @@
 import {Film} from 'lucide-react';
 import {useEffect, useState} from 'react';
 import type {Movie} from '../types/movie';
+import {sanitizeDirectorName} from '../utils/directorValidation';
 import {sanitizeImageUrl} from '../utils/urlSecurity';
 
 interface MoviePosterProps {
@@ -48,10 +49,8 @@ export function MoviePoster({movie}: MoviePosterProps) {
   const showImage = Boolean(safePosterUrl) && !imageError;
   const style = DECADE_POP_STYLES[movie.decade];
   const genreSummary = movie.genres.slice(0, 2).join('/');
-  const directorSuffix =
-    movie.director && movie.director !== 'Director uncredited'
-      ? ` directed by ${movie.director}`
-      : '';
+  const verifiedDirector = sanitizeDirectorName(movie.director);
+  const directorSuffix = verifiedDirector ? ` directed by ${verifiedDirector}` : '';
   const posterAlt = `${movie.title} (${movie.year}) — ${movie.countryLabel} ${genreSummary} cult movie poster${directorSuffix}`;
 
   if (showImage && safePosterUrl) {
@@ -61,6 +60,8 @@ export function MoviePoster({movie}: MoviePosterProps) {
           key={safePosterUrl}
           src={safePosterUrl}
           alt={posterAlt}
+          width={300}
+          height={450}
           loading="lazy"
           decoding="async"
           referrerPolicy="no-referrer"
@@ -100,9 +101,11 @@ export function MoviePoster({movie}: MoviePosterProps) {
         <p className="font-display text-xl font-extrabold leading-[1.08] text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.85)] line-clamp-4">
           {movie.title}
         </p>
-        <p className="text-xs font-semibold text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
-          Dir. {movie.director}
-        </p>
+        {verifiedDirector ? (
+          <p className="text-xs font-semibold text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.9)]">
+            Dir. {verifiedDirector}
+          </p>
+        ) : null}
       </div>
 
       <div className="relative z-10 border-t border-white/25 pt-2 text-[11px] font-bold tracking-wide text-white/95">

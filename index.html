@@ -1,12 +1,6 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-NFKZCVHZ"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="canonical" href="https://www.denetflix.me/" />
@@ -30,6 +24,38 @@
       content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
     />
     <meta name="theme-color" content="#E80000" />
+
+    <!-- Early resource hints & high-priority LCP hero image preload -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="dns-prefetch" href="https://www.googletagmanager.com" />
+    <link
+      rel="preload"
+      as="image"
+      type="image/webp"
+      imagesrcset="./assets/hero-vault-480.webp 480w, ./assets/hero-vault-720.webp 720w, ./assets/hero-vault-1080.webp 1080w"
+      imagesizes="(max-width: 1023px) calc(100vw - 2rem), 560px"
+      fetchpriority="high"
+    />
+
+    <!-- Non-render-blocking Google Fonts (swap + async stylesheet promotion) -->
+    <link
+      rel="preload"
+      as="style"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap"
+    />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap"
+      rel="stylesheet"
+      media="print"
+      onload="this.media='all'"
+    />
+    <noscript>
+      <link
+        href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&display=swap"
+        rel="stylesheet"
+      />
+    </noscript>
 
     <!-- OpenGraph Social Share Card -->
     <meta property="og:type" content="website" />
@@ -59,6 +85,42 @@
       name="twitter:image:alt"
       content="Denetflix pop-art VHS midnight cult cinema vault"
     />
+
+    <!-- Google Tag Manager (GTM-NFKZCVHZ): immediate dataLayer + deferred non-blocking container boot -->
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        window.dataLayer.push(arguments);
+      }
+      gtag('js', new Date());
+      (function () {
+        var loaded = false;
+        function loadGtm() {
+          if (loaded) return;
+          loaded = true;
+          window.dataLayer.push({'gtm.start': new Date().getTime(), event: 'gtm.js'});
+          var s = document.createElement('script');
+          s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-NFKZCVHZ';
+          document.head.appendChild(s);
+        }
+        if (/[?&]gtm_debug=/.test(window.location.search)) {
+          loadGtm();
+          return;
+        }
+        var triggerEvents = ['pointerdown', 'touchstart', 'keydown', 'scroll'];
+        triggerEvents.forEach(function (ev) {
+          window.addEventListener(ev, loadGtm, {once: true, passive: true});
+        });
+        window.addEventListener('load', function () {
+          if ('requestIdleCallback' in window) {
+            window.requestIdleCallback(loadGtm, {timeout: 2200});
+          } else {
+            window.setTimeout(loadGtm, 1800);
+          }
+        }, {once: true});
+      })();
+    </script>
 
     <!-- Schema.org Structured Data (SEO + GEO) -->
     <script id="denetflix-schema-graph" type="application/ld+json">
@@ -147,13 +209,6 @@
         ]
       }
     </script>
-
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&display=swap"
-      rel="stylesheet"
-    />
   </head>
   <body>
     <div id="root"></div>

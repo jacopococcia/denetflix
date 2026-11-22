@@ -1,4 +1,4 @@
-import type {CSSProperties} from 'react';
+import {memo, type CSSProperties} from 'react';
 
 type PropKind =
   | 'knife'
@@ -24,6 +24,7 @@ interface BackdropRow {
   topPercent: string;
   direction: 'left' | 'right';
   durationSec: number;
+  mobileHidden?: boolean;
   items: BackdropItem[];
 }
 
@@ -49,6 +50,7 @@ const BACKDROP_ROWS: BackdropRow[] = [
     topPercent: '27%',
     direction: 'right',
     durationSec: 74,
+    mobileHidden: true,
     items: [
       {kind: 'grenade', color: '#2DD496', opacity: 0.15, tiltDeg: -10, bobDurationSec: 11, bobDelaySec: -4},
       {kind: 'cleaver', color: '#FF2E3B', opacity: 0.16, tiltDeg: 20, bobDurationSec: 10, bobDelaySec: -1},
@@ -81,6 +83,7 @@ const BACKDROP_ROWS: BackdropRow[] = [
     topPercent: '69%',
     direction: 'right',
     durationSec: 69,
+    mobileHidden: true,
     items: [
       {kind: 'vhs', color: '#B84DFF', opacity: 0.15, tiltDeg: 6, bobDurationSec: 11, bobDelaySec: -2},
       {kind: 'knife', color: '#FF2E93', opacity: 0.16, tiltDeg: 22, bobDurationSec: 9.5, bobDelaySec: -5},
@@ -110,12 +113,15 @@ const BACKDROP_ROWS: BackdropRow[] = [
   },
 ];
 
-function GenrePropSvg({kind}: {kind: PropKind}) {
-  switch (kind) {
-    case 'knife':
-      // 70s Italian giallo switchblade / stiletto knife
-      return (
-        <svg viewBox="0 0 48 48" fill="none" className="h-full w-full">
+/**
+ * Shared SVG sprite sheet: defines all 8 retro genre prop vectors once
+ * so backdrop rows reuse lightweight <use> references instead of duplicating ~1,200 SVG path nodes.
+ */
+function BackdropSvgSprite() {
+  return (
+    <svg aria-hidden="true" width="0" height="0" className="absolute h-0 w-0 overflow-hidden">
+      <defs>
+        <symbol id="retro-prop-knife" viewBox="0 0 48 48" fill="none">
           <path
             d="M39 7L22 24l3 3L41 11c1.2-1.2 1.2-3 0-4z"
             fill="currentColor"
@@ -133,12 +139,9 @@ function GenrePropSvg({kind}: {kind: PropKind}) {
             strokeLinejoin="round"
           />
           <circle cx="13.5" cy="36.5" r="1.3" fill="currentColor" />
-        </svg>
-      );
-    case 'skull':
-      // Stylized vintage midnight horror skull
-      return (
-        <svg viewBox="0 0 48 48" fill="none" className="h-full w-full">
+        </symbol>
+
+        <symbol id="retro-prop-skull" viewBox="0 0 48 48" fill="none">
           <path
             d="M24 7C14.8 7 8.5 13.3 8.5 21.8c0 5.1 2.4 9.2 6.2 11.7V38c0 1.7 1.3 3 3 3h12.6c1.7 0 3-1.3 3-3v-4.5c3.8-2.5 6.2-6.6 6.2-11.7C39.5 13.3 33.2 7 24 7z"
             fill="currentColor"
@@ -151,12 +154,9 @@ function GenrePropSvg({kind}: {kind: PropKind}) {
           <circle cx="30" cy="22" r="3.4" stroke="currentColor" strokeWidth="1.85" />
           <path d="M24 27l-2 3.5h4L24 27z" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
           <path d="M19.5 36.5V41M24 36.5V41M28.5 36.5V41" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-        </svg>
-      );
-    case 'grenade':
-      // Classic 70s–80s action/poliziotteschi pineapple grenade
-      return (
-        <svg viewBox="0 0 48 48" fill="none" className="h-full w-full">
+        </symbol>
+
+        <symbol id="retro-prop-grenade" viewBox="0 0 48 48" fill="none">
           <rect x="20" y="9" width="8" height="5" rx="1" stroke="currentColor" strokeWidth="1.85" />
           <path d="M28 10h6c1.8 0 3 1.4 3 3.5v8" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" />
           <circle cx="15" cy="11.5" r="3" stroke="currentColor" strokeWidth="1.75" />
@@ -177,12 +177,9 @@ function GenrePropSvg({kind}: {kind: PropKind}) {
             strokeWidth="1.45"
             strokeLinecap="round"
           />
-        </svg>
-      );
-    case 'vhs':
-      // Vintage videocassette tape
-      return (
-        <svg viewBox="0 0 48 48" fill="none" className="h-full w-full">
+        </symbol>
+
+        <symbol id="retro-prop-vhs" viewBox="0 0 48 48" fill="none">
           <rect
             x="6"
             y="12"
@@ -198,12 +195,9 @@ function GenrePropSvg({kind}: {kind: PropKind}) {
           <circle cx="16" cy="26" r="4.2" stroke="currentColor" strokeWidth="1.75" />
           <circle cx="32" cy="26" r="4.2" stroke="currentColor" strokeWidth="1.75" />
           <rect x="20.5" y="23" width="7" height="6" rx="0.8" stroke="currentColor" strokeWidth="1.5" />
-        </svg>
-      );
-    case 'revolver':
-      // Stylized 70s crime thriller snub revolver silhouette
-      return (
-        <svg viewBox="0 0 48 48" fill="none" className="h-full w-full">
+        </symbol>
+
+        <symbol id="retro-prop-revolver" viewBox="0 0 48 48" fill="none">
           <path
             d="M9 17h26v6H21l-3 15H11l3-15H9v-6z"
             fill="currentColor"
@@ -216,12 +210,9 @@ function GenrePropSvg({kind}: {kind: PropKind}) {
           <rect x="19" y="15" width="9" height="8" rx="1.5" stroke="currentColor" strokeWidth="1.75" />
           <path d="M21 23c0 3.5 2.5 5 5 5s3.5-1.5 3.5-5" stroke="currentColor" strokeWidth="1.75" />
           <path d="M24.5 23.5l-.8 3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
-      );
-    case 'cleaver':
-      // Grindhouse / slasher butcher cleaver
-      return (
-        <svg viewBox="0 0 48 48" fill="none" className="h-full w-full">
+        </symbol>
+
+        <symbol id="retro-prop-cleaver" viewBox="0 0 48 48" fill="none">
           <path
             d="M11 11h24v15H15c-2.5 0-4-1.8-4-4.2V11z"
             fill="currentColor"
@@ -237,12 +228,9 @@ function GenrePropSvg({kind}: {kind: PropKind}) {
             strokeWidth="1.85"
           />
           <path d="M31 26v13" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
-        </svg>
-      );
-    case 'reel':
-      // 35mm cinema film reel
-      return (
-        <svg viewBox="0 0 48 48" fill="none" className="h-full w-full">
+        </symbol>
+
+        <symbol id="retro-prop-reel" viewBox="0 0 48 48" fill="none">
           <circle
             cx="24"
             cy="24"
@@ -258,12 +246,9 @@ function GenrePropSvg({kind}: {kind: PropKind}) {
           <circle cx="14" cy="24" r="3" stroke="currentColor" strokeWidth="1.65" />
           <circle cx="34" cy="24" r="3" stroke="currentColor" strokeWidth="1.65" />
           <path d="M34 36.5H43" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" />
-        </svg>
-      );
-    case 'raygun':
-      // 80s cult sci-fi laser blaster
-      return (
-        <svg viewBox="0 0 48 48" fill="none" className="h-full w-full">
+        </symbol>
+
+        <symbol id="retro-prop-raygun" viewBox="0 0 48 48" fill="none">
           <path
             d="M8 21h23l4-3h5v6l-5-1.5H22l-4 14h-6l3-11H8v-4.5z"
             fill="currentColor"
@@ -274,17 +259,20 @@ function GenrePropSvg({kind}: {kind: PropKind}) {
           />
           <path d="M16 16v5M21 15v6M26 16v5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
           <path d="M21 25.5c0 2.5 1.8 4 4 4" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" />
-        </svg>
-      );
-  }
+        </symbol>
+      </defs>
+    </svg>
+  );
 }
 
-export function RetroBackdrop() {
+export const RetroBackdrop = memo(function RetroBackdrop() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none [contain:strict]"
     >
+      <BackdropSvgSprite />
+
       {/* Subtle diagonal stage framing so tracks glide cleanly without stiff horizontal striping */}
       <div className="absolute -inset-x-12 -inset-y-10 -rotate-6">
         {BACKDROP_ROWS.map((row) => {
@@ -296,7 +284,9 @@ export function RetroBackdrop() {
             <div
               key={row.id}
               style={{top: row.topPercent}}
-              className="absolute left-0 right-0 flex overflow-hidden"
+              className={`absolute left-0 right-0 overflow-hidden ${
+                row.mobileHidden ? 'hidden sm:flex' : 'flex'
+              }`}
             >
               <div
                 style={trackStyle}
@@ -309,9 +299,9 @@ export function RetroBackdrop() {
                 {[0, 1].map((dupIdx) => (
                   <div
                     key={`${row.id}-seq-${dupIdx}`}
-                    className="flex shrink-0 items-center gap-16 pr-16 sm:gap-24 sm:pr-24 lg:gap-32 lg:pr-32"
+                    className="flex shrink-0 items-center gap-20 pr-20 sm:gap-28 sm:pr-28 lg:gap-36 lg:pr-36"
                   >
-                    {[...row.items, ...row.items].map((item, itemIdx) => {
+                    {row.items.map((item, itemIdx) => {
                       const bobStyle = {
                         color: item.color,
                         opacity: item.opacity,
@@ -325,12 +315,13 @@ export function RetroBackdrop() {
                           style={bobStyle}
                           className="animate-backdrop-bob h-9 w-9 shrink-0 sm:h-11 sm:w-11 lg:h-12 lg:w-12"
                         >
-                          <div
+                          <svg
+                            viewBox="0 0 48 48"
                             style={{transform: `rotate(${item.tiltDeg}deg)`}}
                             className="h-full w-full"
                           >
-                            <GenrePropSvg kind={item.kind} />
-                          </div>
+                            <use href={`#retro-prop-${item.kind}`} />
+                          </svg>
                         </div>
                       );
                     })}
@@ -343,4 +334,4 @@ export function RetroBackdrop() {
       </div>
     </div>
   );
-}
+});

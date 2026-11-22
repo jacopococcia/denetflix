@@ -1,7 +1,7 @@
 import {ExternalLink, X} from 'lucide-react';
 import {useEffect} from 'react';
 import {createPortal} from 'react-dom';
-import {AMAZON_AFFILIATE_DISCLOSURE} from '../services/amazonService';
+import {AMAZON_AFFILIATE_DISCLOSURE} from '../constants/affiliate';
 import {Button} from './Button';
 
 export type LegalModalTopic = 'privacy' | 'cookies' | 'terms';

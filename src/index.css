@@ -222,8 +222,18 @@
 }
 
 .animate-backdrop-bob {
-  animation: denetflix-backdrop-bob var(--bob-duration, 10s) ease-in-out infinite;
-  will-change: transform;
+  animation: none;
+}
+
+@media (min-width: 640px) {
+  .animate-backdrop-bob {
+    animation: denetflix-backdrop-bob var(--bob-duration, 10s) ease-in-out infinite;
+  }
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 420px;
 }
 
 @keyframes denetflix-ghoulie-toasty {

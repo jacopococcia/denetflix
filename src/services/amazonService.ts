@@ -1,3 +1,4 @@
+import {AMAZON_AFFILIATE_DISCLOSURE} from '../constants/affiliate';
 import {VERIFIED_AMAZON_ASINS} from '../data/amazonAsins';
 import type {PhysicalMediaLink} from '../types/movie';
 import {createTimeoutSignal, getApiBaseUrl} from './tmdbService';
@@ -6,8 +7,7 @@ export const AMAZON_AFFILIATE_TAG_INTL = 'jr0605-20';
 export const AMAZON_AFFILIATE_TAG_IT = '280177-21';
 export const AMAZON_AFFILIATE_TAG = AMAZON_AFFILIATE_TAG_INTL;
 
-export const AMAZON_AFFILIATE_DISCLOSURE =
-  'As an Amazon Associate, Denetflix earns from qualifying purchases at no extra cost to you. Some purchase links are affiliate links.';
+export {AMAZON_AFFILIATE_DISCLOSURE};
 
 const liveAsinCache = new Map<string, string | null>();
 
