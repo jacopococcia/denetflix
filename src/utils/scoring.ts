@@ -1,5 +1,6 @@
 import type {Movie} from '../types/movie';
 import type {QuizAnswersMap, UserPreferences} from '../types/quiz';
+import {evaluateMoodCompatibility, type MoodCompatibilityTier} from './moodGenreMatrix';
 
 export const RESULTS_PER_PAGE = 10;
 export const MIN_RETRO_YEAR = 1960;
@@ -8,6 +9,7 @@ export const MAX_RETRO_YEAR = 1999;
 export interface ScoredMovie {
   movie: Movie;
   score: number;
+  moodTier?: MoodCompatibilityTier;
 }
 
 /**
@@ -39,8 +41,9 @@ export function buildUserPreferences(
  * - At least one matching genre when genres are selected
  * - Active deal-breaker exclusions (avoid-horror, avoid-romance, avoid-long, avoid-sad-endings, avoid-subtitles)
  *
- * Note: Mood/vibe is applied as a strong ranking priority in scoreMovie rather than a hard
- * cutoff so valid films in the selected decade, origin, and genres are never hidden.
+ * Note: Mood/vibe is applied via strict compatibility tiers + tonal clash scoring in scoreMovie and
+ * rankAndSelectMovies so coherent mood matches always fill top pages first without hiding valid films
+ * in narrow single-genre searches.
  */
 export function hasExclusionConflict(movie: Movie, preferences: UserPreferences): boolean {
   if (movie.year < MIN_RETRO_YEAR || movie.year > MAX_RETRO_YEAR) {
@@ -110,15 +113,14 @@ export function scoreMovie(movie: Movie, preferences: UserPreferences): number {
   // 3. Genre depth bonus (rewards matching multiple chosen genres)
   if (preferences.genres.length > 0) {
     const matchedGenres = preferences.genres.filter((g) => movie.genres.includes(g));
-    score += 25 + Math.min(30, (matchedGenres.length - 1) * 15);
+    score += 25 + Math.min(20, (matchedGenres.length - 1) * 10);
   } else {
     score += 10;
   }
 
-  // 4. Strong mood / vibe priority (surfaces matching vibes first without discarding catalog depth)
-  if (movie.moods.includes(preferences.mood)) {
-    score += 45;
-  }
+  // 4. Context-aware mood & genre compatibility priority with hard tonal clash penalty
+  const moodCompatibility = evaluateMoodCompatibility(movie, preferences.mood);
+  score += moodCompatibility.scoreBonus;
 
   // 5. Subtle tie-breaker alignment
   if (movie.popularityTier === preferences.popularity) {
@@ -141,10 +143,84 @@ function seededHash(value: string, seed: number): number {
   return h >>> 0;
 }
 
+function interleaveBucketItems(
+  tierItems: ScoredMovie[],
+  preferences: UserPreferences,
+  remainingLimit: number,
+): ScoredMovie[] {
+  if (tierItems.length <= 1 || remainingLimit <= 0) {
+    return tierItems.slice(0, Math.max(0, remainingLimit));
+  }
+
+  const buckets = new Map<string, ScoredMovie[]>();
+  const bucketOrder: string[] = [];
+
+  if (preferences.genres.length > 1) {
+    for (const g of preferences.genres) {
+      buckets.set(g, []);
+      bucketOrder.push(g);
+    }
+    for (const item of tierItems) {
+      // Assign to the matched requested genre that currently has the fewest items (balanced spread)
+      const matchingRequested = preferences.genres.filter((g) => item.movie.genres.includes(g));
+      let targetBucket = matchingRequested[0] || item.movie.genres[0] || 'Other';
+      if (matchingRequested.length > 1) {
+        targetBucket = matchingRequested.reduce((minGenre, cand) =>
+          (buckets.get(cand)?.length ?? 0) < (buckets.get(minGenre)?.length ?? 0)
+            ? cand
+            : minGenre,
+        );
+      }
+      if (!buckets.has(targetBucket)) {
+        buckets.set(targetBucket, []);
+        bucketOrder.push(targetBucket);
+      }
+      buckets.get(targetBucket)!.push(item);
+    }
+  } else {
+    for (const item of tierItems) {
+      const bucketKey =
+        preferences.decade === 'surprise'
+          ? `${item.movie.genres[0] || 'Other'}::${item.movie.decade}`
+          : item.movie.genres[0] || 'Other';
+      if (!buckets.has(bucketKey)) {
+        buckets.set(bucketKey, []);
+        bucketOrder.push(bucketKey);
+      }
+      buckets.get(bucketKey)!.push(item);
+    }
+  }
+
+  const selected: ScoredMovie[] = [];
+  const cursors = new Map<string, number>();
+  let addedInRound = true;
+
+  while (addedInRound && selected.length < remainingLimit) {
+    addedInRound = false;
+    for (const key of bucketOrder) {
+      const queue = buckets.get(key);
+      if (!queue || queue.length === 0) continue;
+      const idx = cursors.get(key) ?? 0;
+      if (idx < queue.length) {
+        selected.push(queue[idx]);
+        cursors.set(key, idx + 1);
+        addedInRound = true;
+        if (selected.length >= remainingLimit) {
+          break;
+        }
+      }
+    }
+  }
+
+  return selected;
+}
+
 /**
  * Selects all diverse retro gems (or up to an optional explicit limit) that strictly obey
  * production nation, decade, genres, and explicit deal-breaker exclusions, while ranking
- * mood/vibe matches at the top. Never pads results with off-country, off-genre, or conflicting films.
+ * mood-coherent matches strictly ahead of adjacent, neutral, or tonally clashing fallbacks.
+ * Round-robin genre/decade interleaving runs independently WITHIN each mood compatibility tier
+ * so off-mood or tonally clashing genres can never jump ahead of true mood matches onto Page 1.
  */
 export function rankAndSelectMovies(
   candidates: Movie[],
@@ -168,95 +244,52 @@ export function rankAndSelectMovies(
     }
   }
 
-  const eligible = Array.from(uniqueMap.values())
+  const eligible: ScoredMovie[] = Array.from(uniqueMap.values())
     .filter((movie) => !hasExclusionConflict(movie, preferences))
     .map((movie) => ({
       movie,
       score: scoreMovie(movie, preferences),
+      moodTier: evaluateMoodCompatibility(movie, preferences.mood).tier,
     }))
     .filter((item) => item.score > -100);
 
   const hasShuffle = typeof shuffleSeed === 'number' && Number.isFinite(shuffleSeed);
 
-  eligible.sort((a, b) => {
-    if (hasShuffle) {
-      // Preserve relevance tiers (15-pt buckets) while rotating equivalent matches with shuffleSeed
-      const tierA = Math.floor(a.score / 15);
-      const tierB = Math.floor(b.score / 15);
-      if (tierB !== tierA) {
-        return tierB - tierA;
-      }
-      const hashA = seededHash(a.movie.id, shuffleSeed);
-      const hashB = seededHash(b.movie.id, shuffleSeed);
-      if (hashA !== hashB) {
-        return hashA - hashB;
-      }
-    }
-    if (b.score !== a.score) {
-      return b.score - a.score;
-    }
-    return a.movie.title.localeCompare(b.movie.title);
-  });
-
-  // Round-robin interleave across selected genres (or primary genres/decades) so Page 1 stays varied
-  const buckets = new Map<string, ScoredMovie[]>();
-  const bucketOrder: string[] = [];
-
-  if (preferences.genres.length > 1) {
-    for (const g of preferences.genres) {
-      buckets.set(g, []);
-      bucketOrder.push(g);
-    }
-    for (const item of eligible) {
-      // Assign to the matched requested genre that currently has the fewest items (balanced spread)
-      const matchingRequested = preferences.genres.filter((g) => item.movie.genres.includes(g));
-      let targetBucket = matchingRequested[0] || item.movie.genres[0] || 'Other';
-      if (matchingRequested.length > 1) {
-        targetBucket = matchingRequested.reduce((minGenre, cand) =>
-          (buckets.get(cand)?.length ?? 0) < (buckets.get(minGenre)?.length ?? 0)
-            ? cand
-            : minGenre,
-        );
-      }
-      if (!buckets.has(targetBucket)) {
-        buckets.set(targetBucket, []);
-        bucketOrder.push(targetBucket);
-      }
-      buckets.get(targetBucket)!.push(item);
-    }
-  } else {
-    for (const item of eligible) {
-      const bucketKey =
-        preferences.decade === 'surprise'
-          ? `${item.movie.genres[0] || 'Other'}::${item.movie.decade}`
-          : item.movie.genres[0] || 'Other';
-      if (!buckets.has(bucketKey)) {
-        buckets.set(bucketKey, []);
-        bucketOrder.push(bucketKey);
-      }
-      buckets.get(bucketKey)!.push(item);
-    }
-  }
-
-  const selected: ScoredMovie[] = [];
-  const cursors = new Map<string, number>();
-  let addedInRound = true;
-
-  while (addedInRound && selected.length < safeLimit) {
-    addedInRound = false;
-    for (const key of bucketOrder) {
-      const queue = buckets.get(key);
-      if (!queue) continue;
-      const idx = cursors.get(key) ?? 0;
-      if (idx < queue.length) {
-        selected.push(queue[idx]);
-        cursors.set(key, idx + 1);
-        addedInRound = true;
-        if (selected.length >= safeLimit) {
-          break;
+  const sortWithinTier = (items: ScoredMovie[]) => {
+    items.sort((a, b) => {
+      if (hasShuffle) {
+        // Preserve relevance bands (15-pt buckets) while rotating equivalent matches with shuffleSeed
+        const bandA = Math.floor(a.score / 15);
+        const bandB = Math.floor(b.score / 15);
+        if (bandB !== bandA) {
+          return bandB - bandA;
+        }
+        const hashA = seededHash(a.movie.id, shuffleSeed);
+        const hashB = seededHash(b.movie.id, shuffleSeed);
+        if (hashA !== hashB) {
+          return hashA - hashB;
         }
       }
-    }
+      if (b.score !== a.score) {
+        return b.score - a.score;
+      }
+      return a.movie.title.localeCompare(b.movie.title);
+    });
+  };
+
+  // Partition by descending mood compatibility tier (3 -> 2 -> 1 -> 0) before interleaving
+  const tiers: MoodCompatibilityTier[] = [3, 2, 1, 0];
+  const selected: ScoredMovie[] = [];
+
+  for (const tier of tiers) {
+    if (selected.length >= safeLimit) break;
+    const tierItems = eligible.filter((item) => item.moodTier === tier);
+    if (tierItems.length === 0) continue;
+    sortWithinTier(tierItems);
+    const remaining = Number.isFinite(safeLimit)
+      ? safeLimit - selected.length
+      : Number.POSITIVE_INFINITY;
+    selected.push(...interleaveBucketItems(tierItems, preferences, remaining));
   }
 
   return Number.isFinite(safeLimit) ? selected.slice(0, safeLimit) : selected;

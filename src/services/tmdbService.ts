@@ -1,6 +1,7 @@
 import type {Movie} from '../types/movie';
 import type {AttentionPreference, MoodPreference, MovieGenre, PopularityPreference, UserPreferences, ViewingContext} from '../types/quiz';
 import {sanitizeDirectorName} from '../utils/directorValidation';
+import {getMoodPreferredGenres, inferMoodsAndTone} from '../utils/moodGenreMatrix';
 import {buildMovieSpecificPainPoint} from '../utils/movieInsights';
 import {isSafeAssetPath} from '../utils/urlSecurity';
 
@@ -200,6 +201,7 @@ export function inferTraitsFromGenres(
   moods: MoodPreference[];
   contexts: ViewingContext[];
   attentionLevels: AttentionPreference[];
+  hasSadEnding: boolean;
 } {
   const popularityTier: PopularityPreference =
     originalLanguage && originalLanguage !== 'en'
@@ -208,92 +210,21 @@ export function inferTraitsFromGenres(
         ? 'forgotten-midnight'
         : 'cult-favorites';
 
-  const moods = new Set<MoodPreference>();
-  const isPureHorror =
-    genres.includes('Horror') && !genres.includes('Comedy') && !genres.includes('Musical');
-
-  if (
-    genres.includes('Comedy') ||
-    genres.includes('Musical') ||
-    genres.includes('Family')
-  ) {
-    moods.add('fun-light');
-    moods.add('feel-good');
-    moods.add('nostalgic');
-    moods.add('weird-good');
-  }
-  if (genres.includes('Romance')) {
-    moods.add('feel-good');
-    moods.add('nostalgic');
-    if (!genres.includes('Horror') && !genres.includes('War')) {
-      moods.add('fun-light');
-    }
-  }
-  if (genres.includes('Adventure')) {
-    moods.add('exciting');
-    moods.add('fun-light');
-    moods.add('nostalgic');
-    moods.add('unforgettable');
-    moods.add('feel-good');
-  }
-  if (genres.includes('Action') || genres.includes('Thriller')) {
-    moods.add('exciting');
-    moods.add('nostalgic');
-    moods.add('unforgettable');
-    moods.add('dark-entertaining');
-  }
-  if (genres.includes('War')) {
-    moods.add('exciting');
-    moods.add('dark-entertaining');
-    moods.add('unforgettable');
-    moods.add('nostalgic');
-  }
-  if (genres.includes('Horror')) {
-    moods.add('dark-entertaining');
-    moods.add('weird-good');
-    moods.add('unforgettable');
-    moods.add('nostalgic');
-    moods.add('exciting');
-  }
-  if (genres.includes('Crime') || genres.includes('Mystery')) {
-    moods.add('dark-entertaining');
-    moods.add('exciting');
-    moods.add('unforgettable');
-    moods.add('nostalgic');
-    if (genres.includes('Mystery')) {
-      moods.add('weird-good');
-    }
-  }
-  if (genres.includes('Fantasy') || genres.includes('Science fiction')) {
-    moods.add('weird-good');
-    moods.add('nostalgic');
-    moods.add('unforgettable');
-    moods.add('exciting');
-    if (!isPureHorror) {
-      moods.add('fun-light');
-      moods.add('feel-good');
-    }
-  }
-  if (overview) {
-    const ov = overview.toLowerCase();
-    if (/\b(comedy|comedic|satire|spoof|parody|hilarious|zany|campy|camp|misfit|heist|caper|kung fu|martial arts|brawl)\b/.test(ov)) {
-      moods.add('fun-light');
-      moods.add('weird-good');
-    }
-    if (/\b(bizarre|surreal|strange|odd|eccentric|dream|nightmare|occult|cult|absurd|psychic|mutant|monster|creature|alien)\b/.test(ov)) {
-      moods.add('weird-good');
-    }
-  }
-  if (moods.size === 0) {
-    moods.add('unforgettable');
-    moods.add('nostalgic');
-  }
+  const inferred = inferMoodsAndTone(genres, overview);
 
   const contexts = new Set<ViewingContext>(['alone', 'friends']);
-  if ((genres.includes('Family') || genres.includes('Adventure') || genres.includes('Fantasy')) && !genres.includes('Horror')) {
+  if (
+    (genres.includes('Family') || genres.includes('Adventure') || genres.includes('Fantasy')) &&
+    !inferred.isDarkCore &&
+    !inferred.isBleakOverview
+  ) {
     contexts.add('family');
   }
-  if ((genres.includes('Romance') || genres.includes('Comedy') || genres.includes('Musical')) && !genres.includes('Horror')) {
+  if (
+    (genres.includes('Romance') || genres.includes('Comedy') || genres.includes('Musical')) &&
+    !genres.includes('Horror') &&
+    !inferred.isBleakOverview
+  ) {
     contexts.add('date-night');
   }
   if (
@@ -322,9 +253,10 @@ export function inferTraitsFromGenres(
 
   return {
     popularityTier,
-    moods: Array.from(moods),
+    moods: inferred.moods,
     contexts: Array.from(contexts),
     attentionLevels,
+    hasSadEnding: inferred.hasSadEnding,
   };
 }
 
@@ -381,7 +313,7 @@ export function normalizeTmdbMovieDetail(detail: TmdbMovieDetail): Movie | null 
     moods: traits.moods,
     contexts: traits.contexts,
     attentionLevels: traits.attentionLevels,
-    hasSadEnding: false,
+    hasSadEnding: traits.hasSadEnding,
     isNonEnglishPrimary: Boolean(detail.original_language && detail.original_language !== 'en'),
     defaultPros: [
       `Underseen ${getDecadeBucket(year)} ${originInfo.countryLabel} gem outside the mainstream canon`,
@@ -423,6 +355,7 @@ export async function fetchMoviesFromTmdb(
     decade: preferences.decade,
     origin: preferences.origin,
     genres: [...preferences.genres].sort(),
+    mood: preferences.genres.length === 0 ? preferences.mood : undefined,
     popularity: preferences.popularity,
     avoidSubtitles: preferences.exclusions.includes('avoid-subtitles'),
   });
@@ -506,8 +439,12 @@ export async function fetchMoviesFromTmdb(
         page: '1',
       });
 
-      if (preferences.genres.length > 0) {
-        const ids = preferences.genres
+      const effectiveGenres =
+        preferences.genres.length > 0
+          ? preferences.genres
+          : getMoodPreferredGenres(preferences.mood, preferences.exclusions);
+      if (effectiveGenres.length > 0) {
+        const ids = effectiveGenres
           .map((g) => (Object.hasOwn(GENRE_NAME_TO_TMDB_ID, g) ? GENRE_NAME_TO_TMDB_ID[g] : undefined))
           .filter((id): id is number => Boolean(id));
         if (ids.length > 0) {

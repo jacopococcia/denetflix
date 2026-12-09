@@ -45,6 +45,16 @@ const GENRE_NAME_TO_JW_CODE: Record<string, string> = {
   War: 'war',
 };
 
+const MOOD_TO_PREFERRED_GENRES: Record<string, string[]> = {
+  'fun-light': ['Comedy', 'Adventure', 'Musical', 'Family', 'Romance', 'Fantasy'],
+  'feel-good': ['Comedy', 'Family', 'Romance', 'Musical', 'Adventure', 'Fantasy'],
+  exciting: ['Action', 'Adventure', 'Thriller', 'Crime', 'Science fiction', 'War'],
+  nostalgic: ['Adventure', 'Comedy', 'Family', 'Romance', 'Musical', 'Fantasy'],
+  'weird-good': ['Science fiction', 'Fantasy', 'Horror', 'Mystery', 'Musical', 'Comedy'],
+  'dark-entertaining': ['Horror', 'Thriller', 'Crime', 'Mystery', 'Science fiction', 'War'],
+  unforgettable: ['Science fiction', 'Thriller', 'Mystery', 'Horror', 'Crime', 'Fantasy', 'War', 'Comedy'],
+};
+
 const JW_EUROPE_COUNTRIES = [
   'FR', 'DE', 'GB', 'ES', 'CZ', 'CS', 'SE', 'PL', 'BE', 'NL', 'DK', 'NO', 'AT', 'CH', 'HU', 'PT', 'IE', 'FI', 'GR', 'RO', 'RU',
 ];
@@ -1117,6 +1127,10 @@ async function startServer() {
             .filter((g): g is string => typeof g === 'string' && Object.hasOwn(GENRE_NAME_TO_JW_CODE, g))
             .slice(0, 10)
         : [];
+      const mood =
+        typeof preferences?.mood === 'string' && Object.hasOwn(MOOD_TO_PREFERRED_GENRES, preferences.mood)
+          ? preferences.mood
+          : 'unforgettable';
       const popularity = typeof preferences?.popularity === 'string' ? preferences.popularity : 'cult-favorites';
       const exclusions = Array.isArray(preferences?.exclusions)
         ? preferences.exclusions.filter((ex): ex is string => typeof ex === 'string').slice(0, 10)
@@ -1145,6 +1159,7 @@ async function startServer() {
         decade,
         origin,
         genres: [...requestedGenres].sort(),
+        mood: requestedGenres.length === 0 ? mood : undefined,
         popularity,
         avoidHorror,
         avoidRomance,
@@ -1170,17 +1185,28 @@ async function startServer() {
           jwGenresToQuery.push(code);
         }
       }
-      // If user picked no specific genre, sweep across 6 varied shelves (instead of 4) for maximum catalog breadth
+      // If user picked no specific genre, sweep mood-aligned shelves first so live catalog matches the chosen vibe
       if (jwGenresToQuery.length === 0) {
-        const pool = ['hrr', 'scf', 'trl', 'crm', 'cmy', 'act', 'fnt', 'war', 'rma', 'msc'].filter((code) => {
-          if (avoidHorror && code === 'hrr') return false;
-          if (avoidRomance && code === 'rma') return false;
-          return true;
-        });
-        const start = shuffleSeed % pool.length;
+        const moodGenres = MOOD_TO_PREFERRED_GENRES[mood] || MOOD_TO_PREFERRED_GENRES.unforgettable;
+        const moodCodes: string[] = [];
+        for (const g of moodGenres) {
+          const code = GENRE_NAME_TO_JW_CODE[g];
+          if (!code || moodCodes.includes(code)) continue;
+          if (avoidHorror && code === 'hrr') continue;
+          if (avoidRomance && code === 'rma') continue;
+          moodCodes.push(code);
+        }
+        const fallbackPool = ['cmy', 'act', 'scf', 'fnt', 'trl', 'crm', 'fml', 'rma', 'msc', 'hrr', 'war'].filter(
+          (code) => {
+            if (avoidHorror && code === 'hrr') return false;
+            if (avoidRomance && code === 'rma') return false;
+            return !moodCodes.includes(code);
+          },
+        );
+        const pool = [...moodCodes, ...fallbackPool];
         const sweepCount = Math.min(6, pool.length);
         for (let i = 0; i < sweepCount; i += 1) {
-          jwGenresToQuery.push(pool[(start + i) % pool.length]);
+          jwGenresToQuery.push(pool[i]);
         }
       }
 
@@ -1467,12 +1493,17 @@ async function startServer() {
         decade?: string;
         origin?: string;
         genres?: string[];
+        mood?: string;
         popularity?: string;
         context?: string;
         exclusions?: string[];
         shuffleSeed?: number;
       };
 
+      const tmdbMood =
+        typeof preferences?.mood === 'string' && Object.hasOwn(MOOD_TO_PREFERRED_GENRES, preferences.mood)
+          ? preferences.mood
+          : 'unforgettable';
       const range = getDecadeDates(preferences?.decade || 'surprise');
       const exclusions = Array.isArray(preferences?.exclusions) ? preferences.exclusions : [];
       const withoutGenreIds: number[] = [];
@@ -1503,13 +1534,17 @@ async function startServer() {
           page: String(pageNum),
         });
 
+        const hasExplicitGenres = Array.isArray(preferences?.genres) && preferences.genres.length > 0;
+        const effectiveGenreNames = hasExplicitGenres
+          ? preferences.genres!.slice(0, 10)
+          : MOOD_TO_PREFERRED_GENRES[tmdbMood];
+
         if (genreIdOverride) {
           params.set('with_genres', String(genreIdOverride));
-        } else if (Array.isArray(preferences?.genres) && preferences.genres.length > 0) {
-          const ids = preferences.genres
-            .slice(0, 10)
+        } else if (effectiveGenreNames.length > 0) {
+          const ids = effectiveGenreNames
             .map((g) => (typeof g === 'string' && Object.hasOwn(GENRE_NAME_TO_TMDB_ID, g) ? GENRE_NAME_TO_TMDB_ID[g] : undefined))
-            .filter((id): id is number => Boolean(id));
+            .filter((id): id is number => typeof id === 'number' && !withoutGenreIds.includes(id));
           if (ids.length > 0) {
             params.set('with_genres', ids.join('|'));
           }

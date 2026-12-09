@@ -2,6 +2,7 @@ import type {Movie} from '../types/movie';
 import type {MovieGenre, UserPreferences} from '../types/quiz';
 import {buildMovieSpecificPainPoint} from '../utils/movieInsights';
 import {sanitizeDirectorName} from '../utils/directorValidation';
+import {getMoodPreferredGenres} from '../utils/moodGenreMatrix';
 import {sanitizeExternalUrl} from '../utils/urlSecurity';
 import {
   createTimeoutSignal,
@@ -207,7 +208,7 @@ export function normalizeJustWatchCatalogMovie(item: ServerDiscoverItem): Movie 
     moods: traits.moods,
     contexts: traits.contexts,
     attentionLevels: traits.attentionLevels,
-    hasSadEnding: false,
+    hasSadEnding: traits.hasSadEnding,
     isNonEnglishPrimary: originInfo.isNonEnglish,
     defaultPros: [
       `Underseen ${decade} ${originInfo.countryLabel} ${mappedGenres[0].toLowerCase()} cut from the deep archive`,
@@ -258,7 +259,7 @@ export async function fetchMoviesFromWikidata(
   const targetGenres: MovieGenre[] =
     preferences.genres.length > 0
       ? preferences.genres
-      : ['Horror', 'Science fiction', 'Thriller', 'Crime', 'Comedy'];
+      : getMoodPreferredGenres(preferences.mood, preferences.exclusions);
 
   const avoidHorror = preferences.exclusions.includes('avoid-horror') || preferences.context === 'family';
   const avoidRomance = preferences.exclusions.includes('avoid-romance');
@@ -529,7 +530,11 @@ export async function fetchMoviesFromInternetArchive(
             ? {min: 1990, max: 1999}
             : {min: 1960, max: 1999};
 
-  const targetGenres = preferences.genres
+  const effectiveGenres =
+    preferences.genres.length > 0
+      ? preferences.genres
+      : getMoodPreferredGenres(preferences.mood, preferences.exclusions);
+  const targetGenres = effectiveGenres
     .filter((g) => Object.hasOwn(GENRE_TO_IA_QUERY, g))
     .slice(0, 3);
   const genreClause =
@@ -633,7 +638,7 @@ export async function fetchMoviesFromInternetArchive(
         moods: traits.moods,
         contexts: traits.contexts,
         attentionLevels: traits.attentionLevels,
-        hasSadEnding: false,
+        hasSadEnding: traits.hasSadEnding,
         isNonEnglishPrimary: false,
         defaultPros: [
           `Preserved ${decade} cult print streaming free on Internet Archive`,
